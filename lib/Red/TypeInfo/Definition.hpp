@@ -1070,7 +1070,7 @@ struct SystemBuilder
         constexpr auto getterNameStr = Detail::ConcatConstStr<3, systemNameStr.size() - 1>("Get", systemNameStr.data());
 
         auto gameType = GetClass<ScriptGameInstance>();
-        auto getterFunc = CClassStaticFunction::Create(gameType, getterNameStr.data(), getterNameStr.data(), &ScriptGetter);
+        auto getterFunc = CClassStaticFunction::Create(gameType, getterNameStr.data(), getterNameStr.data(), ToSdkNativeFunc(&ScriptGetter));
         getterFunc->SetReturnType(CNamePool::Add(systemRefStr.data()));
 
         auto getterExists = false;
