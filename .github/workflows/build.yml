@@ -1,0 +1,71 @@
+name: Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**']
+    paths:
+      - 'src/**'
+      - 'lib/**'
+      - 'scripts/**'
+      - 'data/**'
+      - 'vendor/**'
+      - 'xmake.lua'
+      - '.github/workflows/build.yml'
+
+jobs:
+  build:
+    name: Build (Release)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Set up xmake
+        uses: xmake-io/github-action-setup-xmake@v1
+        with:
+          xmake-version: latest
+
+      - name: Configure and build
+        shell: pwsh
+        run: |
+          function Report($label, $file) {
+            $lines = Get-Content $file | ForEach-Object { $_ -replace '\x1b\[[0-9;]*m', '' } |
+              Where-Object { $_ -match '(error|fatal|failed|not found|cannot)' -and $_ -notmatch 'checking for' } |
+              Select-Object -First 25 | ForEach-Object { if ($_.Length -gt 350) { $_.Substring(0, 350) } else { $_ } }
+            Write-Host ("::error title=$label failed::" + ($lines -join "%0A"))
+            exit 1
+          }
+          xmake --version
+          xmake f -m release -y *>&1 | Tee-Object -FilePath configure.log
+          if ($LASTEXITCODE -ne 0) { Report "Configure" configure.log }
+          xmake -y *>&1 | Tee-Object -FilePath build.log
+          if ($LASTEXITCODE -ne 0) { Report "Build" build.log }
+
+      - name: Locate DLL
+        id: dll
+        shell: pwsh
+        run: |
+          $dll = Get-ChildItem -Path build -Recurse -Filter Codeware.dll | Where-Object { $_.FullName -match 'release' } | Select-Object -First 1
+          if (-not $dll) { throw "Codeware.dll was not produced" }
+          Write-Host "Found $($dll.FullName)"
+          "path=$($dll.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Package
+        shell: pwsh
+        run: |
+          ./tools/dist/package-mod.ps1 -ReleaseBin "${{ steps.dll.outputs.path }}" *>&1 | Tee-Object -FilePath package.log
+          if (-not (Test-Path build/dist/*.zip)) {
+            $tail = (Get-Content package.log -Tail 40) -join "%0A"
+            Write-Host "::error title=Package failed::$tail"
+            exit 1
+          }
+
+      - name: Upload mod package
+        uses: actions/upload-artifact@v5
+        with:
+          name: codeware-2.51-build
+          path: build/dist/*.zip
