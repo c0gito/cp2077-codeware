@@ -33,14 +33,16 @@ jobs:
         shell: pwsh
         run: |
           function Report($label, $file) {
-            $tail = (Get-Content $file -Tail 60) -join "%0A"
-            Write-Host "::error title=$label failed::$tail"
+            $lines = Get-Content $file | ForEach-Object { $_ -replace '\x1b\[[0-9;]*m', '' } |
+              Where-Object { $_ -match '(error|fatal|failed|not found|cannot)' -and $_ -notmatch 'checking for' } |
+              Select-Object -First 25 | ForEach-Object { if ($_.Length -gt 350) { $_.Substring(0, 350) } else { $_ } }
+            Write-Host ("::error title=$label failed::" + ($lines -join "%0A"))
             exit 1
           }
           xmake --version
-          xmake f -m release -y -v *>&1 | Tee-Object -FilePath configure.log
+          xmake f -m release -y *>&1 | Tee-Object -FilePath configure.log
           if ($LASTEXITCODE -ne 0) { Report "Configure" configure.log }
-          xmake -y -v *>&1 | Tee-Object -FilePath build.log
+          xmake -y *>&1 | Tee-Object -FilePath build.log
           if ($LASTEXITCODE -ne 0) { Report "Build" build.log }
 
       - name: Locate DLL
