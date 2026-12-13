@@ -19,6 +19,14 @@ template<typename C = IScriptable, typename R = void, typename RT = IType>
 requires Detail::IsSerializable<C> && Detail::IsTypeOrVoid<RT>
 using NativeFunctionPtr = void (*)(C*, CStackFrame*, R*, const RT*);
 
+// Build compatibility: the published RED4ext.SDK still declares native callbacks with an int64_t
+// last parameter, while this lib passes `const IType*`. Both are one 8-byte register on x64.
+template<typename F>
+inline ScriptingFunction_t<void*> ToSdkNativeFunc(F aFunc)
+{
+    return reinterpret_cast<ScriptingFunction_t<void*>>(aFunc);
+}
+
 namespace Detail
 {
 template<typename TSpec, typename TDescriptor>
@@ -529,7 +537,7 @@ public:
 
         if constexpr (std::is_same_v<TContext, IScriptable>)
         {
-            auto func = CClassStaticFunction::Create(this, aName, aName, ptr, aFlags);
+            auto func = CClassStaticFunction::Create(this, aName, aName, ToSdkNativeFunc(ptr), aFlags);
 
             RegisterFunction(func);
 
@@ -537,7 +545,7 @@ public:
         }
         else
         {
-            auto func = CClassFunction::Create(this, aName, aName, ptr, aFlags);
+            auto func = CClassFunction::Create(this, aName, aName, ToSdkNativeFunc(ptr), aFlags);
 
             RegisterFunction(func);
 
@@ -575,11 +583,11 @@ public:
                     }
                 }
 
-                func = CClassFunction::Create(this, aName, aName, ptr, aFlags);
+                func = CClassFunction::Create(this, aName, aName, ToSdkNativeFunc(ptr), aFlags);
             }
             else
             {
-                func = CClassStaticFunction::Create(this, aName, aName, ptr, aFlags);
+                func = CClassStaticFunction::Create(this, aName, aName, ToSdkNativeFunc(ptr), aFlags);
             }
 
             Detail::DescribeNativeFunction(func, AFunction);
@@ -655,7 +663,7 @@ public:
         using Value = typename Detail::PropertyPtr<Property>::value_type;
 
         auto* ptr = Detail::MakeNativeGetter<AProperty>();
-        auto* func = CClassFunction::Create(this, aName, aName, ptr);
+        auto* func = CClassFunction::Create(this, aName, aName, ToSdkNativeFunc(ptr));
         func->SetReturnType(ResolveTypeName<Value>());
 
         RegisterFunction(func);
@@ -979,7 +987,7 @@ public:
                                  CBaseFunction::Flags aFlags = {})
     {
         auto* ptr = reinterpret_cast<NativeFunctionPtr<IScriptable, TRet>>(aFunc);
-        auto* func = CGlobalFunction::Create(aName, aName, ptr);
+        auto* func = CGlobalFunction::Create(aName, aName, ToSdkNativeFunc(ptr));
 
         func->flags = aFlags;
         func->flags.isNative = true;
@@ -1003,7 +1011,7 @@ public:
         else
         {
             auto* ptr = Detail::MakeNativeFunction<AFunction>();
-            auto* func = CGlobalFunction::Create(aName, aName, ptr);
+            auto* func = CGlobalFunction::Create(aName, aName, ToSdkNativeFunc(ptr));
 
             func->flags = aFlags;
             func->flags.isNative = true;
