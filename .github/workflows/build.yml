@@ -1,0 +1,55 @@
+name: Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**']
+    paths:
+      - 'src/**'
+      - 'lib/**'
+      - 'scripts/**'
+      - 'data/**'
+      - 'vendor/**'
+      - 'xmake.lua'
+      - '.github/workflows/build.yml'
+
+jobs:
+  build:
+    name: Build (Release)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up xmake
+        uses: xmake-io/github-action-setup-xmake@v1
+        with:
+          xmake-version: latest
+
+      - name: Configure
+        run: xmake f -m release -y
+
+      - name: Build
+        run: xmake -y
+
+      - name: Locate DLL
+        id: dll
+        shell: pwsh
+        run: |
+          $dll = Get-ChildItem -Path build -Recurse -Filter Codeware.dll | Where-Object { $_.FullName -match 'release' } | Select-Object -First 1
+          if (-not $dll) { throw "Codeware.dll was not produced" }
+          Write-Host "Found $($dll.FullName)"
+          "path=$($dll.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Package
+        shell: pwsh
+        run: ./tools/dist/package-mod.ps1 -ReleaseBin "${{ steps.dll.outputs.path }}"
+
+      - name: Upload mod package
+        uses: actions/upload-artifact@v4
+        with:
+          name: codeware-2.51-build
+          path: build/dist/*.zip
