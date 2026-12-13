@@ -20,7 +20,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           submodules: recursive
 
@@ -29,11 +29,19 @@ jobs:
         with:
           xmake-version: latest
 
-      - name: Configure
-        run: xmake f -m release -y
-
-      - name: Build
-        run: xmake -y
+      - name: Configure and build
+        shell: pwsh
+        run: |
+          function Report($label, $file) {
+            $tail = (Get-Content $file -Tail 60) -join "%0A"
+            Write-Host "::error title=$label failed::$tail"
+            exit 1
+          }
+          xmake --version
+          xmake f -m release -y -v *>&1 | Tee-Object -FilePath configure.log
+          if ($LASTEXITCODE -ne 0) { Report "Configure" configure.log }
+          xmake -y -v *>&1 | Tee-Object -FilePath build.log
+          if ($LASTEXITCODE -ne 0) { Report "Build" build.log }
 
       - name: Locate DLL
         id: dll
@@ -46,10 +54,16 @@ jobs:
 
       - name: Package
         shell: pwsh
-        run: ./tools/dist/package-mod.ps1 -ReleaseBin "${{ steps.dll.outputs.path }}"
+        run: |
+          ./tools/dist/package-mod.ps1 -ReleaseBin "${{ steps.dll.outputs.path }}" *>&1 | Tee-Object -FilePath package.log
+          if (-not (Test-Path build/dist/*.zip)) {
+            $tail = (Get-Content package.log -Tail 40) -join "%0A"
+            Write-Host "::error title=Package failed::$tail"
+            exit 1
+          }
 
       - name: Upload mod package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: codeware-2.51-build
           path: build/dist/*.zip
